@@ -22,6 +22,11 @@ Known faults in the 2026/27 export (worked around on read — see the
   * URLs are embedded in the Details text, sometimes in [square brackets].
     Extracted into their own field before the title/description split.
 
+Module codes are used whatever letter they start with (TECH-673). A module
+the modules workbook does not list is placed on the courses named in the
+timetable's "Mod" column (e.g. "P3215FTC | MSC SPORT MANAGEMENT (Full Time) |
+Year 1 | Teaching Block 2"), so keep that column in the export.
+
 The generate_data.py script auto-detects these files by name pattern.
 If your filenames differ, pass them explicitly:
 

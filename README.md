@@ -186,6 +186,7 @@ Typography: **Open Sans** (body) and **Encode Sans Expanded** (headings/buttons)
 
 | Version | Date | Notes |
 |---------|------|-------|
+| v2.6 | 2026-12-17 | **Every module code is shown, whatever letter it starts with (TECH-673).** Reverses TECH-610. `M`-coded modules — the tutorial modules Schools use for induction-week personal tutorials, so the tutor groups carry on into the teaching weeks — now appear alongside the `I` inductions, consistent with the data at source. The modules workbook still decides where every code it lists belongs. A code it does not list is placed on the course-years the timetable export names in its own `Mod` column, only on courses the workbook already knows, and following the workbook's Course Year where the two disagree. That second source is needed because the January 2027 workbook lists no `M` codes at all (it is the September workbook, unchanged), so dropping the filter alone would have changed nothing on the page. Against the 17 December exports: courses with sessions **82 → 94**, sessions **183 → 328** — `M34743` personal tutorials on 14 course-years, `M40089` on MA Visual Communication, and nine `I`-coded January inductions missing from the workbook. Anything that cannot be placed is reported rather than dropped. `scripts/generate_data.py` only; the Cloudflare copy and its JavaScript port changed identically (Cloudflare v2.10) and the three produce byte-identical output. `scripts/smoke-test.js` gains 11 pipeline checks against synthesised spreadsheets (mutation-tested) and 2 against the real exports, including that `data.js` is exactly what `data/` builds to. Its TECH-614 checks now fall back to the synthesised data when an export has no clipped links — the January export has none, which had left the test failing. All three `data.js` files regenerated from `Induction_Modules_January_2027.xlsx` + `ind_tt_20261217.xlsx` (they were last built from the 4 December export). No change to any solution's HTML, CSS or JavaScript. See workaround 8. |
 | v2.5 | 2026-12-17 | **Accessibility fixes from the 16 December review (TECH-672).** An independent review of Solution 1 found no automated failures but two by hand, plus four things worth tidying; all six are fixed in Solution 1, and the same faults are fixed in Solutions 2 and 3 wherever they share them. A seventh was found while verifying. **Reflow at 320px (1.4.10, AA).** The timetable's `min-width: 30rem` widened its grid column, and the whole page with it, to 496px inside a 320px viewport — every heading and paragraph ran off screen, not just the table. `.detail-main` gains `min-width: 0`; the page is now 320px wide and the table scrolls inside its own region as designed. **Page title (2.4.2, A).** The tab read the same on every course; it now names the course and year — e.g. “MSc Sport Management, Year 1 — Course Induction Timetables | University of Portsmouth” — and reverts on the listing, which helps screen reader users, history, bookmarks and open tabs alike. **Focus (2.4.3, A).** Arriving from a shared link, or by back and forward, now puts focus on the course heading, as opening a course from the listing already did. Switching year no longer drops keyboard focus to the top of the page: `renderDetail` rebuilt the year buttons and destroyed the one that had focus, so focus now moves to its replacement (found during verification, not in the review). **Search focus style (2.4.7).** The search box no longer swaps the app's 3px outline for a ~2.3:1 border change and glow; it behaves like every other control. **Target size (2.5.8, AA).** The “Need help?” and “Further information” links are now at least 24px tall (were 22–22.4px and passed only on the spacing exception). **Status messages (4.1.3, AA).** The result count sat in two live regions and in the search box's `aria-describedby`, and the empty state also carried `role="alert"`, so a screen reader could read the count two or three times; one live region remains. **Solution 3** did not have the reflow fault, but opening a course never moved focus at all: the heading was focused while its panel was still hidden. The panel is now shown first, and each panel gets its own page title. **Solution 2** keeps the host page's title, since the widget has no address of its own; its empty search state put `role="alert"` on a list item (axe `aria-required-children`, critical), which had been failing the audit on the demo course page — fixed, so `scripts/a11y-audit.js` passes all 8 page states again. Verified in headless Chrome at 320px and 1280px against the 16 December data, before and after, for all three solutions; axe-core 4.10.2 clean on every app view. `scripts/a11y-audit.js` gains 18 regression checks (section 6, and six CSS checks in section 5), 16 of which fail against v2.4. **Side effect:** GA4 attaches the page title to Solution 1's events, so `page_title` now varies by course. **Not in this release:** the security findings from the same review (separate ticket). Known, unrelated: `scripts/smoke-test.js` reports one failure with the 16 December data, because a TECH-614 check expects at least one mal-formed meeting link and this export has none. Solution 1's `app.js` and `styles.css` remain identical to the Cloudflare deployment's (v2.9). No change to `data.js` or the data pipeline |
 | v2.4 | 2026-09-15 | **Mal-formed online joining links are no longer shown as buttons (TECH-614).** The `Details` field in the timetable export has a length limit and the Teams or Zoom joining link is almost always the last thing in it, so the link is what gets clipped. Half a Teams address still looks like an address: **87 event rows across 84 sessions** were rendering as a clickable “Join online session” button that lands the student on a Teams error page as their induction starts. Two faults were compounding. The pipeline was already rejecting these five distinct URLs — all `meetup-join` links cut off before the `%40thread` conversation id — but rejection meant *leaving the URL as plain text in the description*, and each renderer's `linkifyDescription` then turned it straight back into a link, undoing the check. `scripts/generate_data.py` gains `is_meeting_url()` and `meeting_url_problem()`, which apply structural checks to live-session hosts only (Teams `%40thread` conversation id; Teams `/meet/` id and passcode lengths; Zoom 9–12 digit ids and `pwd` length; dangling percent-escapes; empty trailing parameters). A link that fails is **removed from the description text** rather than left in it, and the event flagged `online_link_issue`. All three renderers show **“Check with your course leader for online link”** where the join button would have been — as a `<p>`, deliberately not styled as a link, since there is nothing to click and a disabled-looking button only invites repeat clicks. Each renderer also refuses to linkify a Teams/Zoom URL still sitting inline (by construction those are ones the builder rejected) and any host without a valid TLD — which incidentally stopped `https://student-system` being advertised as “Join online session”, wrong on both counts. Working links are unchanged at 140 before and after; the three `data.js` files remain byte-identical to each other and to the Cloudflare deployment's. The build log now lists the distinct broken links with reasons so they can be sent to CTU — this is a display-side safety net, **not** a data fix. `scripts/smoke-test.js` gains 25 assertions covering all three solutions, including a synthesised legacy-shaped `data.js` that exercises the renderer guard itself; `scripts/a11y-audit.js` gains contrast and structural cover for the notice (8.82:1 on white). Mutation-tested: suppressing the notice fails 7 assertions, removing the renderer guard fails 6 |
 | v2.3 | 2026-09-10 | **Links off the site open in a new tab; narrow-screen layout fixed; WCAG 2.2 AA audit (TECH-611).** Every link that leaves the site now opens in a new tab with `rel="noopener noreferrer"`, a visible `↗` and a visually hidden "(opens in a new tab)" — the warning is what makes the behaviour accessible (WCAG technique G201), and `noopener` closes the reverse-tabnabbing hole a bare `target="_blank"` opens. "This site" means the deployed prefix plus whatever origin the page is served from, so preview URLs and a future `port.ac.uk` hostname need no code change; in-page anchors, `mailto:` and `tel:` are left alone. Static links carry the attributes in the markup so they work without JavaScript, and `external-links.js` covers the links built at runtime from `data.js`. **Fixed: "Need help?" and "Module information" floated over the timetable on narrow screens** — `.detail-sidebar` kept `position: sticky` after the grid collapsed to one column, so a short sticky block inside a tall container pinned itself to the viewport. Its `order: -1` also put those cards above the main content visually while leaving them after it in the DOM, so reading, tab and visual order disagreed (1.3.2, 2.4.3); they now follow the timetable. **The timetable no longer deletes columns on phones** — Location was hidden below 600px and Finishes below 480px with `display: none`, so a student on a phone could not see which room their induction was in. All four columns are kept in a focusable horizontal-scroll region, which SC 1.4.10 Reflow permits for data tables. **Six pre-existing WCAG A/AA failures found and fixed by a new audit:** `role="list"` on containers holding `<section>`/`<article>` children (1.3.1, critical); the year switcher claiming to be an ARIA `tablist` without arrow-key navigation or tabpanels — now a labelled button group with `aria-current` (1.3.1, 4.1.2); `aria-label` on generic elements, which ARIA 1.2 prohibits (4.1.2); `--color-border-strong` at 2.32:1 on the search field, filter buttons and year tabs, raised to `#8C8C8C` at 3.36:1 (1.4.11); and a decorative block character being read aloud in the online badges (1.1.1). Applied across all three solutions and the landing page; for the solution 2 widget the link handling is scoped to its own container, so the links on the host page it is embedded in are never touched. Solutions 2 and 3 also gained real `<h3>`/`<h4>` day headings in place of styled `<div>`s (1.3.1), and the landing page shed `role="listitem"` from three `<article>` elements, which is not an allowed role there. New `scripts/a11y-audit.js` runs the whole audit over eight page states — axe-core against the WCAG 2.0/2.1/2.2 A and AA rule sets, the external-link rules, colour contrast computed from the design tokens, and the responsive CSS cascade resolved at three viewport widths. `scripts/smoke-test.js` gained regression assertions for all of the above, including one on the source order of the sticky reset — the first attempt at the sidebar fix was placed above the base rule and lost the cascade. Both suites were mutation-tested, so the passes are load-bearing rather than vacuous. New `ACCESSIBILITY.md` reports the result — no failures found, with the manual checks automation cannot cover listed explicitly. No change to `data.js` or the data pipeline — all three solutions and the landing page were updated together |
@@ -205,7 +206,7 @@ Typography: **Open Sans** (body) and **Encode Sans Expanded** (headings/buttons)
 
 ---
 
-## Data-quality workarounds (v1.9, extended in v2.1, TECH-609, TECH-610 and TECH-614)
+## Data-quality workarounds (v1.9, extended in v2.1, TECH-609, TECH-614 and TECH-673)
 
 The 2026/27 timetable export (`data/ind_tt_20260902.xlsx`) arrived with several
 faults that are not present in the requirement and cannot be fixed upstream in
@@ -359,39 +360,75 @@ beside the name so they can tell which is which. It is deliberately *not*
 shown when the twin has no timetabled sessions and is therefore hidden, since
 that would be noise rather than a disambiguator.
 
-### 8. Non-induction `M` module codes (TECH-610)
+### 8. Every module code is kept, whatever letter it starts with (TECH-673, replacing TECH-610)
 
-The modules workbook and the timetable export both carry module codes
-beginning with `M`. These are **taught modules** that hang off the same course
-descriptors as the induction — they are not induction sessions, and they have
-no business on an induction page. An induction is always an `I` code.
+From v2.4 to v2.9 the pipeline dropped every module code beginning with `M`
+(TECH-610), on the understanding that an induction is always an `I` code. That
+turned out to be wrong: Schools timetable induction-week **personal tutorials**
+against the `M` tutorial module, so that the tutor groups formed in induction
+week carry on into the teaching weeks. Since v2.10 nothing is filtered on its
+first letter. The page shows every module the exports carry, consistent with
+the data at source.
 
-Every row carrying an `M` code is now dropped on read, from both files. The
-modules workbook is what decides which codes reach a course page, so filtering
-it is what fixes the page; filtering the timetable export as well keeps the two
-consistent and avoids carrying **6,232 rows** that can no longer attach to
-anything.
+Two sources decide which course-years a module appears on:
 
-Applying the rule in the pipeline rather than only in the spreadsheet means a
-future export that still contains `M` codes cannot put them back on the site.
-Anything starting with neither `I` nor `M` is kept and reported on the console,
-so an unexpected code is visible rather than silently dropped.
+1. **The modules workbook**, for every code it lists. Unchanged.
+2. **The timetable export's own `Mod` column**, for a code the workbook does
+   not list at all. The export prints one row per *module × course
+   descriptor* — `P3215FTC | MSC SPORT MANAGEMENT (Full Time) | Year 1 |
+   Teaching Block 2` — so the duplicate rows already say where a module
+   belongs. They are read before duplicates are suppressed.
+   - Only course codes the workbook already knows are used. A course card is
+     never invented from the timetable alone, and the card keeps the
+     workbook's spelling of the name.
+   - Where the workbook files a course's "Year N" descriptor under a different
+     Course Year, the workbook's year is used, so the session sits on the same
+     tab as the rest of that course's induction. (MA Visual Communication's
+     "Year 1" descriptor is filed under Course Year 2.)
+   - A module that cannot be placed — its course is not in the workbook, or
+     its descriptor is blank — is named in the build log rather than silently dropped.
 
-**One consequence worth a decision:** three course codes listed *no* induction
-module other than an `M` code, so they now have no card at all.
+The second source is what makes the change work with this term's data. The
+January 2027 modules workbook lists no `M` codes at all — it is byte-for-byte
+the September 2026 workbook — so removing the filter on its own would not have
+brought back a single `M` session.
 
-| Course code | Course | Sessions lost |
+What it changes with the 17 December exports:
+
+| | v2.9 | v2.10 |
 |---|---|---|
-| `C3138FTC` | BSc (Hons) Sport, Health and Exercise Sciences (Full Time) | 39 |
-| `U3826PYC` | BA (Hons) Early Childhood Studies with Foundation Year (Full Time) | 1 |
-| `U4118FTC` | BSc (Hons)) Professional Policing with Foundation Year (Full Time) | 1 |
+| Timetable module codes used | 92 `I` (2 `M` dropped) | 92 `I` + 2 `M` |
+| Courses with sessions (shown in search) | 82 | 94 |
+| Sessions, summed across course-years | 183 | 328 |
 
-The two Foundation Year courses have a sibling course code that is unaffected
-(`U2143PYC` and `U3198PYC`), so a student searching the course name still finds
-a timetable. `C3138FTC` has no equivalent — it is the only Sport, Health and
-Exercise Sciences code in the export, and it now shows nothing. That looks like
-a missing `I`-coded induction module at source rather than something the
-pipeline should paper over.
+Placed from the timetable's own descriptors:
+
+- **`M34743`** — nine personal tutorial sessions on Thursday 14 January, on
+  14 course-years across nine course codes: the full- and part-time routes of
+  MSc Sport Management, Applied Sport and Exercise Performance, Clinical
+  Exercise Physiology, and Strength, Conditioning and Rehabilitation, plus
+  MSc Psychology (DL).
+- **`M40089`** — MA Visual Communication's course introduction, Friday 15
+  January.
+- **Nine `I`-coded induction modules** the workbook does not list (I00884,
+  I01822, I01902, I01906, I01910, I02065, I02124, I02237, I02274) — January
+  inductions created after the September workbook was exported. Their
+  courses, including MA Applied Linguistics and MSc Marketing Management,
+  previously showed nothing for them.
+
+**Worth knowing:** `M34743` is one module shared by all nine course codes, and the
+export attaches all nine of its tutorial sessions to every one of them. Each of
+those course-years therefore lists all nine — different times and rooms, one per
+tutor group. That is the data as exported; the session text tells students to
+check their own timetable for their allocated room. If each tutorial should
+appear only on its own course, the export would need to say so — for example a
+tutorial module per course.
+
+**TECH-610's side effect is reversed.** The three course codes that lost their
+card in v2.4 because their only module was an `M` code (`C3138FTC`,
+`U3826PYC`, `U4118FTC`) come back whenever an export lists those modules —
+checked against the 8 September exports, where `C3138FTC` gets its 39 sessions
+back. None of the three is in the January exports.
 
 ### 9. Room numbers losing a trailing zero (TECH-609)
 
