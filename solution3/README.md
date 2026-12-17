@@ -58,6 +58,11 @@ Replace `data.js` with a freshly generated file from updated spreadsheets. No ot
 
 ## Changelog
 
+**v1.13 (2026-12-17)**
+- **Data change only — `app.js`, `styles.css` and `index.html` are unchanged.** Picked up through a regenerated `data.js`
+- **Every module code is shown, whatever letter it starts with (TECH-673).** Reverses TECH-610: `M`-coded tutorial modules, used for induction-week personal tutorials, appear alongside the `I` inductions. Modules the workbook does not list are placed from the timetable's own course descriptors
+- Courses with sessions 82 → 94, sessions 183 → 328 against the 17 December exports; see workaround 8 in the root README
+
 **v1.12 (2026-12-17)**
 - **Accessibility fixes (TECH-672)** — `app.js`, `styles.css`, `index.html`
 - **Focus (2.4.3).** Opening a course — from the listing, *Recently viewed* or a shared link — now moves focus to the course heading. It never did: the heading was focused while its panel was still hidden

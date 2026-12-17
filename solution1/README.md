@@ -106,6 +106,11 @@ No personal data is collected — only course names, years and search terms. `se
 
 ## Changelog
 
+**v2.6 (2026-12-17)**
+- **Data change only — no change to `index.html`, `app.js`, `styles.css` or `analytics.js`.** This solution picks it up through a regenerated `data.js`
+- **Every module code is shown, whatever letter it starts with (TECH-673).** Reverses TECH-610: `M`-coded tutorial modules, used for induction-week personal tutorials, appear alongside the `I` inductions and in the module ID footnote. Modules the workbook does not list are placed from the timetable's own course descriptors
+- Courses with sessions 82 → 94, sessions 183 → 328 against the 17 December exports; see workaround 8 in the root README
+
 **v2.5 (2026-12-17)**
 - **Accessibility fixes from the 16 December review (TECH-672)** — `app.js`, `styles.css`, `index.html`
 - **Reflow at 320px (1.4.10).** `.detail-main { min-width: 0 }`: the timetable widened its grid column and the page to 496px; it is now 320px and the table scrolls inside its own region

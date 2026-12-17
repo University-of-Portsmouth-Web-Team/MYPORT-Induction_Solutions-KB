@@ -74,11 +74,15 @@ Output:
    with the course code where two courses genuinely share a name — and the
    renderers use that instead of re-deriving one.
 
-8. Non-induction "M" module codes  (TECH-610)
-   Both files carry module codes beginning with "M" — taught modules hanging
-   off the same course descriptors as the induction.  An induction is always
-   an "I" code, so every row carrying an "M" code is dropped on read, from
-   the modules workbook and the events export alike.
+8. Every module code is kept, whatever letter it starts with  (TECH-673)
+   TECH-610 used to drop every code beginning "M", on the grounds that an
+   induction is always an "I" code.  It is not: Schools timetable induction-
+   week personal tutorials against the "M" tutorial module, so the tutor
+   groups carry on into the teaching weeks.  Nothing is filtered on the first
+   letter any more.  The modules workbook still decides where every code it
+   lists belongs; a code it does not list at all is placed on the course-
+   years the timetable export itself names in its "Mod" column, as long as
+   the workbook knows the course.
 
 9. Room numbers losing a trailing zero  (TECH-609)
    Rooms that look like decimals are stored in the spreadsheet as numbers, so
@@ -124,17 +128,65 @@ def find_file(directory: str, pattern: str) -> str | None:
     return matches[0] if matches else None
 
 
-# ── TECH-610: an induction is always an "I" module code ──────────────────────
-# Both the modules workbook and the events export carry module codes beginning
-# with "M".  Those are taught modules that happen to hang off the same course
-# descriptors as the induction — they are not inductions, and a student has no
-# business seeing them on an induction page.  Rows carrying an "M" code are
-# dropped from both files on read, so a future export that still contains them
-# cannot put them back on the site.
+# ── TECH-673: every module code is kept, whatever letter it starts with ─────
+# TECH-610 dropped every code beginning "M" on the grounds that an induction is
+# always an "I" code.  It is not: Schools timetable induction-week personal
+# tutorials against the "M" tutorial module, so that the tutor groups carry on
+# into the teaching weeks.  Nothing is filtered on the first letter now — the
+# page shows what the exports contain.
+#
+# The modules workbook still decides which course-years a module belongs to,
+# for every code it lists.  A code the workbook does not list at all (the "M"
+# tutorial modules, in the January 2027 exports) is placed using the course
+# descriptor the timetable export prints against every row in its "Mod" column:
+#
+#     P3215FTC | MSC SPORT MANAGEMENT (Full Time) | Year 1 | Teaching Block 2
+#
+# Only course codes the workbook already knows are used, so a course card is
+# never invented from the timetable alone.  Anything that cannot be placed is
+# reported in the build log rather than silently dropped.
 
-def is_excluded_module_code(code) -> bool:
-    """True for a module code that is not an induction code (i.e. starts M)."""
-    return str(code).strip().upper().startswith("M")
+# "<course code> | <name> | Year <n> | <teaching block>".  [0-9] rather than
+# \d so the JavaScript port matches exactly the same strings.
+_DESCRIPTOR_RE = re.compile(r"^\s*([A-Za-z0-9]+)\s*\|.*?\|\s*Year\s+([0-9]+)\s*\|",
+                            re.IGNORECASE)
+
+
+def parse_descriptor(value) -> tuple[str, int] | None:
+    """(course code, year) from a course descriptor, or None if it is not one."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    m = _DESCRIPTOR_RE.match(str(value))
+    if not m:
+        return None
+    return m.group(1), int(m.group(2))
+
+
+def resolve_descriptor_year(crs_code: str, year: int,
+                            years_by_descriptor: dict[tuple[str, int], list[int]]) -> int:
+    """The Course Year the workbook files a descriptor's "Year N" under.
+
+    The two usually agree.  Where they do not, the workbook wins, so that a
+    session placed from the timetable sits on the same year tab as the rest of
+    that course's induction: MA Visual Communication's "Year 1" descriptor is
+    filed under Course Year 2 in the workbook, so its "M" session goes there
+    too.  If the workbook is itself ambiguous, the descriptor's year stands.
+    """
+    filed = years_by_descriptor.get((crs_code, year), [])
+    if not filed or year in filed:
+        return year
+    if len(filed) == 1:
+        return filed[0]
+    return year
+
+
+def module_letter_counts(codes) -> dict[str, int]:
+    """How many distinct module codes start with each letter — for the log."""
+    counts: dict[str, int] = {}
+    for code in sorted(set(codes)):
+        letter = code[:1].upper()
+        counts[letter] = counts.get(letter, 0) + 1
+    return counts
 
 
 def get_course_type(crs_code: str) -> str:
@@ -666,41 +718,33 @@ def build_courses(modules_path: str, events_path: str) -> list[dict]:
         print(f"ERROR: events file is missing columns: {missing_ev}")
         sys.exit(1)
 
-    # ── TECH-610: drop every non-induction ("M") module code ──────────────
-    # Applied to both files.  The modules workbook decides which codes reach a
-    # course page, so filtering it is what fixes the page; filtering the events
-    # export as well keeps the two consistent and saves reading several
-    # thousand rows that can no longer be attached to anything.
-    mod_rows_before = len(df_modules)
-    df_modules = df_modules[
-        ~df_modules["Mod Code"].apply(is_excluded_module_code)
-    ].copy()
-    mod_rows_dropped = mod_rows_before - len(df_modules)
-
-    ev_rows_before = len(df_events)
-    df_events = df_events[
-        ~df_events["Module"].apply(is_excluded_module_code)
-    ].copy()
-    ev_rows_dropped = ev_rows_before - len(df_events)
-
-    print(f"  Non-induction 'M' codes dropped: {mod_rows_dropped} module rows, "
-          f"{ev_rows_dropped} event rows  (inductions use the 'I' code only)")
-
-    # A code that is neither an I nor an M is not something this rule was
-    # written for, so say so rather than let it through unremarked.
-    unknown_codes = sorted({
-        str(c).strip() for c in df_modules["Mod Code"]
-        if not str(c).strip().upper().startswith("I")
-    })
-    if unknown_codes:
-        print(f"  NOTE: {len(unknown_codes)} module code(s) start with neither "
-              f"'I' nor 'M' and have been kept: "
-              f"{', '.join(unknown_codes[:10])}")
-
     if df_modules.empty:
-        print("ERROR: no induction ('I') module codes left after filtering.")
-        print("  Is this the induction modules export?")
+        print("ERROR: the modules file has no rows.  Is this the induction modules export?")
         sys.exit(1)
+
+    # ── TECH-673: no module code is dropped for the letter it starts with ──
+    # The timetable's own course descriptors are collected here, before the
+    # duplicate rows are suppressed: the export prints one row per (module ×
+    # course descriptor), so the duplicates are exactly what say which
+    # course-years a module belongs to.
+    has_descriptors = "Mod" in df_events.columns
+    timetable_descriptors: list[tuple[str, object]] = []
+    if has_descriptors:
+        for mod_value, descriptor in zip(df_events["Module"], df_events["Mod"]):
+            mod_code = str(mod_value).strip()
+            if not mod_code or mod_code.lower() == "nan":
+                continue
+            timetable_descriptors.append((mod_code, descriptor))
+    else:
+        print("  NOTE: the timetable has no 'Mod' column, so modules missing from "
+              "the workbook cannot be placed on a course.")
+
+    timetable_codes = [str(c).strip() for c in df_events["Module"]
+                       if str(c).strip() and str(c).strip().lower() != "nan"]
+    letters = module_letter_counts(timetable_codes)
+    print("  Timetable module codes, by first letter: " +
+          (", ".join(f"{k} {v}" for k, v in letters.items()) or "none") +
+          "  (all kept — TECH-673)")
 
     df_modules["course_type"] = df_modules["Crs Code"].apply(get_course_type)
 
@@ -798,6 +842,10 @@ def build_courses(modules_path: str, events_path: str) -> list[dict]:
     name_counts: dict[str, dict[str, int]] = {}
     modules_by_course_year: dict[str, dict[int, list[str]]] = {}
     course_type_by_code: dict[str, str] = {}
+    workbook_codes: set[str] = set()
+    # (course code, "Year N" in the workbook's own descriptor) → Course Years
+    years_by_descriptor: dict[tuple[str, int], list[int]] = {}
+    has_mod_name = "Mod Name" in df_modules.columns
 
     for _, mod_row in df_modules.iterrows():
         crs_name = str(mod_row["Crs Name"]).strip()
@@ -817,6 +865,60 @@ def build_courses(modules_path: str, events_path: str) -> list[dict]:
         mods     = year_map.setdefault(year, [])
         if mod_code not in mods:            # ── Workaround 6: keep them all
             mods.append(mod_code)
+        workbook_codes.add(mod_code)
+
+        if has_mod_name:
+            parsed = parse_descriptor(mod_row["Mod Name"])
+            if parsed:
+                filed = years_by_descriptor.setdefault((crs_code, parsed[1]), [])
+                if year not in filed:
+                    filed.append(year)
+
+    # ── TECH-673: place modules the workbook does not list ─────────────────
+    # Every code the workbook lists stays exactly where the workbook puts it.
+    # A code it does not list at all goes on the course-years the timetable's
+    # own descriptors name — provided the workbook knows the course, so the
+    # card keeps the workbook's name and nothing is invented.
+    placements: list[tuple[str, str, int]] = []      # (module, course, year)
+    unplaced: dict[str, list[str]] = {}              # module → reasons
+    for mod_code, descriptor in timetable_descriptors:
+        if mod_code in workbook_codes:
+            continue
+        parsed = parse_descriptor(descriptor)
+        if not parsed:
+            reason = "no readable course descriptor"
+        elif parsed[0] not in modules_by_course_year:
+            reason = f"course {parsed[0]} is not in the modules workbook"
+        else:
+            reason = ""
+            year = resolve_descriptor_year(parsed[0], parsed[1], years_by_descriptor)
+            placement = (mod_code, parsed[0], year)
+            if placement not in placements:
+                placements.append(placement)
+        if reason:
+            reasons = unplaced.setdefault(mod_code, [])
+            if reason not in reasons:
+                reasons.append(reason)
+
+    for mod_code, crs_code, year in placements:
+        mods = modules_by_course_year[crs_code].setdefault(year, [])
+        if mod_code not in mods:
+            mods.append(mod_code)
+
+    placed_modules = list(dict.fromkeys(p[0] for p in placements))
+    # A module counts as unplaced only if none of its descriptors worked.
+    unplaced = {m: r for m, r in unplaced.items() if m not in placed_modules}
+    print(f"  Modules placed from the timetable's own course list: "
+          f"{len(placed_modules)} module(s) onto {len(placements)} course-year(s)  "
+          f"(not in the modules workbook — TECH-673)")
+    for mod_code in placed_modules:
+        where = [f"{c} Y{y}" for m, c, y in placements if m == mod_code]
+        print(f"    {mod_code} → {', '.join(where)}")
+    if unplaced:
+        print(f"  NOTE: {len(unplaced)} timetabled module(s) could not be placed on "
+              f"any course — worth raising with the timetabling team:")
+        for mod_code, reasons in unplaced.items():
+            print(f"    {mod_code}: {'; '.join(reasons)}")
 
     # ── Workaround 7: one canonical name and one unique slug per course ────
     resolved = resolve_names_and_slugs(choose_display_names(name_counts))

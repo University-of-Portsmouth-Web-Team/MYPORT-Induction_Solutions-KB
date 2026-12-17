@@ -13,6 +13,7 @@
    ============================================================ */
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { JSDOM } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -44,16 +45,132 @@ check('no event id repeats within a course-year',
     return new Set(ids).size === ids.length;
   })));
 
-// ── TECH-610: an induction is always an "I" module code ──────────────────
-const allModCodes = new Set();
-data.forEach(c => Object.values(c.years).forEach(y => {
-  (y.mod_codes || []).forEach(m => allModCodes.add(m));
-  allModCodes.add(y.mod_code);
-  y.events.forEach(e => allModCodes.add(e.mod_code));
-}));
-const nonInduction = [...allModCodes].filter(m => /^m/i.test(String(m)));
-check('no non-induction "M" module code reaches the data', nonInduction.length === 0,
-  nonInduction.slice(0, 8).join(', ') || `${allModCodes.size} codes, all "I"`);
+// ── TECH-673: every module code is kept, whatever letter it starts with ──
+/* scripts/generate_data.py is run against two small spreadsheets shaped like
+   the real exports, built here with pandas/openpyxl, so the rules are tested
+   on data whose answer is known whatever this term's export contains. Course
+   A has the induction; the rest of the rows each test one rule:
+     M90003  an "M" code the workbook itself lists          → on A year 1
+     M90004  "M" code only in the timetable, on A and B      → A year 1, and B
+             year 2, because the workbook files B's "Year 1" under year 2
+     X90005  a code starting with some other letter          → on A year 1
+     M90006  timetable names a course the workbook lacks     → reported, no card
+     M90007  timetable row with a blank descriptor           → reported
+     I90009  workbook puts it on C; timetable also names A   → C only
+   Event 8 carries a clipped Teams link, for the TECH-614 checks below.
+   The same script also rebuilds data/ and compares it with solution1/data.js. */
+const PY_FIXTURE = `
+import contextlib, datetime, glob, io, json, os, sys, tempfile
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "scripts"))
+import generate_data as g
+from openpyxl import Workbook
+
+def desc(code, name, year):
+    return f"{code} | {name.upper()} (Full Time) | Year {year} | Teaching Block 2"
+A, B, C = ("T9001FTC", "MSc Test Course A"), ("T9002FTC", "MA Test Course B"), ("T9003FTC", "BSc Test Course C")
+mods = [["Mod Code", "Mod Name", "Inst", "Crs Code", "Crs Name", "Comp - Avail", "Course Year"],
+        ["I90001", desc(*A, 1), "Teaching Block 2", A[0], A[1], "Compulsory", 1],
+        ["M90003", desc(*A, 1), "Teaching Block 2", A[0], A[1], "Compulsory", 1],
+        ["I90002", desc(*B, 1), "Teaching Block 2", B[0], B[1], "Compulsory", 2],
+        ["I90009", desc(*C, 1), "Teaching Block 2", C[0], C[1], "Compulsory", 1]]
+day = datetime.datetime(2027, 1, 14)
+def ev(i, m, d, det):
+    return [i, day, "Thu", datetime.time(11), datetime.time(12), datetime.time(1), m, d, det, 1.03, "Park Building"]
+evs = [["Event Id", "Weeks", "Day", "Time", "Finish", "Length", "Module", "Mod", "Details", "Site", "Room"],
+       ev(1, "I90001", desc(*A, 1), "Course welcome,Meet the course team"),
+       ev(2, "M90003", desc(*A, 1), "Workbook-listed tutorial,Listed in the workbook"),
+       ev(3, "M90004", desc(*A, 1), "Personal Tutorial,You will meet your personal tutor"),
+       ev(3, "M90004", desc(*B, 1), "Personal Tutorial,You will meet your personal tutor"),
+       ev(4, "X90005", desc(*A, 1), "Other-letter session,Any letter is kept"),
+       ev(5, "M90006", "Z9999FTC | MSC NOT IN THE WORKBOOK (Full Time) | Year 1 | Teaching Block 2", "Orphan,No course"),
+       ev(6, "I90009", desc(*C, 1), "Course C induction,For C only"),
+       ev(6, "I90009", desc(*A, 1), "Course C induction,For C only"),
+       ev(7, "M90007", " |  (Part Time) | Year  | Teaching Block ", "Blank descriptor,Cannot be placed"),
+       ev(8, "I90001", desc(*A, 1), "Drop-in, https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZTVhZDEz")]
+
+def save(rows, sheet, path):
+    wb = Workbook(); ws = wb.active; ws.title = sheet
+    for r in rows: ws.append(r)
+    wb.save(path)
+
+out = {}
+with tempfile.TemporaryDirectory() as tmp:
+    mp, ep = os.path.join(tmp, "modules.xlsx"), os.path.join(tmp, "ind_tt_fixture.xlsx")
+    save(mods, "Sheet2", mp); save(evs, "ind_tt_fixture", ep)
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        out["fixture"] = g.build_courses(mp, ep)
+    out["fixture_log"] = log.getvalue()
+
+    data_dir = os.path.join(root, "data")
+    mfile = (glob.glob(os.path.join(data_dir, "*modules*")) or glob.glob(os.path.join(data_dir, "*Modules*")) or [None])[0]
+    tfile = (glob.glob(os.path.join(data_dir, "*tt*")) or [None])[0]
+    if mfile and tfile:
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            real = g.build_courses(mfile, tfile)
+            g.write_data_js(real, os.path.join(tmp, "data.js"))
+        out["real_js"] = open(os.path.join(tmp, "data.js"), encoding="utf-8").read()
+        out["real_log"] = log.getvalue()
+        out["real_sources"] = [os.path.basename(mfile), os.path.basename(tfile)]
+        import pandas as pd
+        out["real_tt_codes"] = sorted({str(c).strip() for c in pd.read_excel(tfile)["Module"].dropna()})
+print(json.dumps(out))
+`;
+
+console.log('\n── TECH-673 module codes ──');
+let py = null;
+{
+  const r = spawnSync(process.env.PYTHON || 'python3', ['-', ROOT], { input: PY_FIXTURE, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status === 0) py = JSON.parse(r.stdout);
+  check('scripts/generate_data.py runs on the fixture', !!py,
+    r.error ? r.error.message + ' (needs python3 with pandas and openpyxl)' : (r.stderr || '').split('\n').slice(-3).join(' '));
+}
+let fixture = null;
+if (py) {
+  fixture = py.fixture;
+  const yr = (code, y) => {
+    const c = fixture.find(x => x.crs_code === code);
+    const yd = c && c.years[y];
+    return yd ? { mods: yd.mod_codes, events: yd.events.map(e => e.mod_code + ':' + e.event_id) } : null;
+  };
+  const A1 = yr('T9001FTC', 1), B1 = yr('T9002FTC', 1), B2 = yr('T9002FTC', 2), C1 = yr('T9003FTC', 1);
+  check('fixture: an "M" code the workbook lists reaches its course',
+    A1 && A1.mods.includes('M90003') && A1.events.includes('M90003:2'), A1 && A1.mods.join(','));
+  check('fixture: an "M" code only in the timetable is placed from its descriptor',
+    A1 && A1.mods.includes('M90004') && A1.events.includes('M90004:3'));
+  check('fixture: placed on every course-year the timetable names',
+    B2 && B2.mods.includes('M90004') && B2.events.includes('M90004:3'), B2 && B2.mods.join(','));
+  check('fixture: descriptor "Year 1" follows the workbook\'s Course Year 2', !B1);
+  check('fixture: a code starting with any other letter is kept',
+    A1 && A1.mods.includes('X90005') && A1.events.includes('X90005:4'));
+  check('fixture: the workbook still decides where a code it lists belongs',
+    C1 && C1.mods.includes('I90009') && A1 && !A1.mods.includes('I90009') && !A1.events.includes('I90009:6'));
+  check('fixture: no course card is invented from the timetable alone',
+    fixture.length === 3 && !fixture.some(c => c.crs_code === 'Z9999FTC'), fixture.length + ' courses');
+  check('fixture: a module on an unknown course is reported in the log',
+    /M90006: course Z9999FTC is not in the modules workbook/.test(py.fixture_log));
+  check('fixture: a blank descriptor is reported in the log',
+    /M90007: no readable course descriptor/.test(py.fixture_log));
+  check('fixture: letters counted, nothing filtered',
+    /by first letter: I 2, M 4, X 1/.test(py.fixture_log));
+  const ev8 = fixture.find(c => c.crs_code === 'T9001FTC').years['1'].events.find(e => e.event_id === 8);
+  check('fixture: a clipped Teams link is flagged and taken out of the text (TECH-614)',
+    ev8 && ev8.online_link_issue === true && !/teams/.test(ev8.description) && ev8.links.length === 0);
+
+  if (py.real_js) {
+    check('solution1/data.js is exactly what data/ builds to', py.real_js === raw,
+      py.real_sources.join(' + '));
+    const inData = new Set();
+    data.forEach(c => Object.values(c.years).forEach(y => y.events.forEach(e => inData.add(e.mod_code))));
+    const lost = py.real_tt_codes.filter(m => !inData.has(m) &&
+      !new RegExp('^\\s+' + m + ': ', 'm').test(py.real_log));
+    const nonI = py.real_tt_codes.filter(m => !/^I/i.test(m));
+    check('every timetabled module code reaches the data or is reported', lost.length === 0,
+      lost.slice(0, 8).join(', ') || `${py.real_tt_codes.length} codes, ${nonI.length} not starting "I": ${nonI.slice(0, 6).join(', ')}`);
+  }
+}
 
 // ── TECH-609: a room ending in a zero keeps it ───────────────────────────
 // "3.30" is stored in the spreadsheet as the number 3.3, so a room rendered
@@ -264,8 +381,9 @@ for (const c of data) {
 }
 check('every event carries the online_link_issue flag', missingFlag === 0, missingFlag + ' without it');
 check('no meeting URL left sitting in a description', inlineMeeting === 0, inlineMeeting + ' found');
-check('some events flagged and some links still work',
-  flaggedEvents > 0 && linkedEvents > 0, flaggedEvents + ' flagged, ' + linkedEvents + ' linked');
+check('some events still have working links' +
+  (flaggedEvents ? ', and some are flagged' : ' (no clipped links in this export \u2014 fixture used)'),
+  linkedEvents > 0, flaggedEvents + ' flagged, ' + linkedEvents + ' linked');
 
 // Pick a course-year that will show the notice, and one with a working link.
 let flagged = null, working = null;
@@ -292,14 +410,24 @@ function openDetail(window, btnSel, contentId, courseId, year) {
 }
 
 const RENDERERS = [
-  { label: 'solution1', win: () => w1, btn: '.year-link', content: 'timetable-content' },
-  { label: 'solution3', win: () => w3, btn: '.yr-btn',    content: 'detail-content'    }
+  { label: 'solution1', win: () => w1, btn: '.year-link', content: 'timetable-content',
+    dir: 'solution1', entry: 'app.js', extras: ['analytics.js', 'external-links.js'] },
+  { label: 'solution3', win: () => w3, btn: '.yr-btn',    content: 'detail-content',
+    dir: 'solution3', entry: 'app.js', extras: ['external-links.js'] }
 ];
 
-for (const { label, win: getWin, btn, content } of RENDERERS) {
+/* If this term's export has no clipped link, the renderers are shown the
+   fixture's instead — the rule is what is tested, not whether CTU happened to
+   send a broken link this time. */
+const FLAG_DATA = flagged ? null : fixture;
+if (!flagged && fixture) flagged = { c: fixture.find(c => c.crs_code === 'T9001FTC'), yn: '1' };
+check('a course-year with a clipped link is available to test', !!flagged);
+
+for (const { label, win: getWin, btn, content, dir, entry, extras } of RENDERERS) {
   const win = getWin();
   if (!win || !flagged) continue;
-  const html = openDetail(win, btn, content, flagged.c.id, flagged.yn);
+  const fwin = FLAG_DATA ? bootData(dir, entry, extras, FLAG_DATA) : win;
+  const html = openDetail(fwin, btn, content, flagged.c.id, flagged.yn);
   check(label + ': notice rendered for a clipped link',
     /Check with your course leader for online link/.test(html));
   check(label + ': notice is a paragraph, not an anchor',
@@ -330,8 +458,11 @@ const LEGACY = [{
   }] } }
 }];
 
-function bootLegacy(dir, entry, extras = []) {
-  const html = fs.readFileSync(path.join(ROOT, dir, 'index.html'), 'utf8');
+function bootLegacy(dir, entry, extras = []) { return bootData(dir, entry, extras, LEGACY); }
+
+/* Boots a solution against a data set supplied here rather than its data.js. */
+function bootData(dir, entry, extras, dataset, page = 'index.html') {
+  const html = fs.readFileSync(path.join(ROOT, dir, page), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.org/' });
   const { window } = dom;
   window.matchMedia = window.matchMedia || (() => ({ matches: false, addListener(){}, removeListener(){}, addEventListener(){}, removeEventListener(){} }));
@@ -339,7 +470,7 @@ function bootLegacy(dir, entry, extras = []) {
     const p = path.join(ROOT, dir, f);
     if (fs.existsSync(p)) window.eval(fs.readFileSync(p, 'utf8'));
   }
-  window.eval('window.__COURSES_DATA__ = ' + JSON.stringify(LEGACY) + ';');
+  window.eval('window.__COURSES_DATA__ = ' + JSON.stringify(dataset) + ';');
   window.eval(fs.readFileSync(path.join(ROOT, dir, entry), 'utf8'));
   window.document.dispatchEvent(new window.Event('DOMContentLoaded', { bubbles: true }));
   return window;
@@ -370,7 +501,11 @@ for (const [label, dir, entry, extras, btnSel, contentId] of [
   check('solution2: notice is styled', wsrc.includes('.uop-ind__link-notice'));
 
   let ww;
-  try { ww = boot('solution2', 'induction-widget.js', [], 'demo-search-page.html'); }
+  try {
+    ww = FLAG_DATA
+      ? bootData('solution2', 'induction-widget.js', [], FLAG_DATA, 'demo-search-page.html')
+      : boot('solution2', 'induction-widget.js', [], 'demo-search-page.html');
+  }
   catch (e) { check('solution2: boots for the notice test', false, e.message); ww = null; }
 
   if (ww && flagged) {
