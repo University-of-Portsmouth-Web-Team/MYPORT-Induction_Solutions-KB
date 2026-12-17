@@ -58,6 +58,13 @@ Replace `data.js` with a freshly generated file from updated spreadsheets. No ot
 
 ## Changelog
 
+**v1.12 (2026-12-17)**
+- **Accessibility fixes (TECH-672)** — `app.js`, `styles.css`, `index.html`
+- **Focus (2.4.3).** Opening a course — from the listing, *Recently viewed* or a shared link — now moves focus to the course heading. It never did: the heading was focused while its panel was still hidden
+- **Page title (2.4.2).** Each timetable's title names the course and year, and *Recently viewed* and *About* have their own
+- **Search box** keeps the standard 3px focus outline (2.4.7); **“Further information” links** are at least 24px tall (2.5.8)
+- **Result count announced once (4.1.3).** `live-count` is no longer in the search box's `aria-describedby`
+
 **v1.11 (2026-09-08)**
 - **Data fix only — `app.js` and `styles.css` are unchanged.** Both fixes are in the shared pipeline; the app shell picks them up through a regenerated `data.js`
 - **Non-induction `M` module codes no longer appear (TECH-610).** An induction is always an `I` code; `M` codes are taught modules sharing the same course descriptors and were being listed alongside the real induction modules

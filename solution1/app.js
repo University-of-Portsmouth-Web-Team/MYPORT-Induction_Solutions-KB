@@ -36,6 +36,10 @@
 
   const YEAR_LABELS = { 0: 'Foundation Year', 1: 'Year 1', 2: 'Year 2', 3: 'Year 3', 4: 'Year 4', 5: 'Year 5', 6: 'Year 6' };
 
+  // The title written in index.html. Each timetable gets a title of its own
+  // and the listing puts this one back (WCAG 2.2 2.4.2 Page Titled, TECH-672).
+  const BASE_TITLE = document.title;
+
   // ── Analytics (INS-873) ────────────────────────────────────
   // Thin, fail-safe wrapper around analytics.js. If that file is
   // missing, blocked by an ad blocker, or the Google tag fails to
@@ -243,8 +247,11 @@
     $coursesListing.innerHTML = '';
 
     if (filteredCourses.length === 0) {
+      // No alert role: #search-status already announces "No courses found.
+      // Try a different search term.", so the alert made screen readers say
+      // it twice (WCAG 2.2 4.1.3 Status Messages, TECH-672).
       $coursesListing.innerHTML = `
-        <div class="no-results" role="alert">
+        <div class="no-results">
           <span class="no-results-icon" aria-hidden="true">🔍</span>
           <h2>No courses found</h2>
           <p>Try searching with a different keyword or adjust the filter above.</p>
@@ -355,6 +362,12 @@
     // Breadcrumb
     $detailBreadcrumb.textContent = `${courseFullName(course)} › ${yearLabel}`;
 
+    // Name the course and year in the page title, so the browser tab,
+    // history, bookmarks and a screen reader's list of windows all say which
+    // timetable this is. It used to read the same on every course
+    // (WCAG 2.2 2.4.2 Page Titled, TECH-672).
+    document.title = `${courseFullName(course)}, ${yearLabel} — ${BASE_TITLE}`;
+
     // Year tabs
     $detailYearTabs.innerHTML = '';
     const sortedYears = Object.values(course.years).sort((a, b) => a.year - b.year);
@@ -393,6 +406,13 @@
         });
 
         renderDetail(course, y.year);
+
+        // renderDetail rebuilds these buttons, which destroyed the one that
+        // had focus and sent keyboard users back to the top of the page.
+        // Focus moves to the button that replaced the one they pressed
+        // (WCAG 2.2 2.4.3 Focus Order, TECH-672).
+        const current = $detailYearTabs.querySelector('[aria-current="true"]');
+        if (current) current.focus();
       });
       $detailYearTabs.appendChild(btn);
     });
@@ -507,6 +527,7 @@
   // ── View switching ─────────────────────────────────────────
   function showView(view) {
     if (view === 'listing') {
+      document.title = BASE_TITLE;
       $listingView.removeAttribute('hidden');
       $detailView.setAttribute('hidden', '');
       $searchInput.focus();
@@ -548,6 +569,11 @@
 
         renderDetail(course, actualYear);
         showView('detail');
+        // Same as opening a course from the listing: focus starts on the
+        // course heading. Arriving from a shared link, or by the browser's
+        // back and forward buttons, used to leave it on the page itself
+        // (WCAG 2.2 2.4.3 Focus Order, TECH-672).
+        $detailCourseName.focus();
         return;
       }
     }

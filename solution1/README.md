@@ -106,6 +106,15 @@ No personal data is collected — only course names, years and search terms. `se
 
 ## Changelog
 
+**v2.5 (2026-12-17)**
+- **Accessibility fixes from the 16 December review (TECH-672)** — `app.js`, `styles.css`, `index.html`
+- **Reflow at 320px (1.4.10).** `.detail-main { min-width: 0 }`: the timetable widened its grid column and the page to 496px; it is now 320px and the table scrolls inside its own region
+- **Page title (2.4.2).** Each timetable's title names the course and year; the listing restores the original
+- **Focus (2.4.3).** To the course heading after a shared link or back/forward; to the new year button after switching year (the re-render used to drop it to the top of the page)
+- **Search box** keeps the standard 3px focus outline (2.4.7); **support links** are at least 24px tall (2.5.8)
+- **Result count announced once (4.1.3).** Out of the search box's `aria-describedby`; `results-count` no longer live; no `role="alert"` on the empty state
+- GA4 now receives a course-specific `page_title`
+
 **v2.2 (2026-09-08)**
 - **Data fix only — no change to `index.html`, `app.js`, `styles.css` or `analytics.js`.** Both fixes are in the shared pipeline; this solution picks them up through a regenerated `data.js`
 - **Non-induction `M` module codes no longer appear (TECH-610).** An induction is always an `I` code. `M` codes are taught modules that hang off the same course descriptors, and they were listed on course pages alongside the real induction modules. Dropped on read from both spreadsheets

@@ -81,6 +81,14 @@ Replace `data.js` with a freshly generated file from updated spreadsheets. No ot
 
 ## Changelog
 
+**v1.12 (2026-12-17)**
+- **Accessibility fixes (TECH-672)** — `induction-widget.js` only
+- **Search box** keeps the widget's standard 3px focus outline (2.4.7)
+- **“Further information” links** are at least 24px tall (2.5.8)
+- **Result count announced once (4.1.3).** The status region is no longer the search box's description and the visible count is no longer a live region
+- **Empty search no longer breaks the list (1.3.1).** `role="alert"` on an `<li>` failed axe `aria-required-children` (critical); the status region already announces it. The load-failure message keeps its alert on an inner `<span>`
+- The page title is left to the host page, which owns it
+
 **v1.11 (2026-09-08)**
 - **Data fix only — `induction-widget.js` is unchanged.** Both fixes are in the shared pipeline; the widget picks them up through a regenerated `data.js`
 - **Non-induction `M` module codes no longer appear (TECH-610).** An induction is always an `I` code; `M` codes are taught modules sharing the same course descriptors and were being listed alongside the real induction modules

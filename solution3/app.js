@@ -6,6 +6,11 @@
   'use strict';
 
   const YEAR_LABELS = { 0: 'Foundation Year', 1: 'Year 1', 2: 'Year 2', 3: 'Year 3', 4: 'Year 4', 5: 'Year 5', 6: 'Year 6' };
+
+  // The title written in index.html. Each panel and each timetable gets a
+  // title of its own built on it (WCAG 2.2 2.4.2 Page Titled, TECH-672).
+  const BASE_TITLE = document.title;
+  const PANEL_TITLES = { recent: 'Recently viewed', about: 'About inductions' };
   let all = [], filtered = [], activeFilter = 'all', searchVal = '', searchTimer = null;
   let recentCourses = JSON.parse(sessionStorage.getItem('uop_recent') || '[]');
 
@@ -100,6 +105,10 @@
     });
     const el = document.getElementById('panel-' + id);
     if (el) { el.classList.add('active'); el.hidden = false; }
+    // The detail panel's title is set by renderDetail, which names the course.
+    if (id !== 'detail') {
+      document.title = PANEL_TITLES[id] ? `${PANEL_TITLES[id]} — ${BASE_TITLE}` : BASE_TITLE;
+    }
     if (id === 'recent') renderRecent();
   }
 
@@ -122,8 +131,13 @@
       const course = all.find(c => courseSlug(c) === slug)
         || all.find(c => slugify(c.name) === slug);
       if (course) {
-        renderDetail(course, course.years[year] ? year : parseInt(Object.keys(course.years)[0], 10));
+        // Panel first, then render: renderDetail ends by focusing the course
+        // heading, and focus() does nothing on an element inside a hidden
+        // panel. The other way round left focus on the page itself
+        // (WCAG 2.2 2.4.3 Focus Order, TECH-672). Same in the two handlers
+        // below.
         showPanel('detail');
+        renderDetail(course, course.years[year] ? year : parseInt(Object.keys(course.years)[0], 10));
         activateSidebarBtn('search');
         return;
       }
@@ -214,8 +228,8 @@
         if (course) {
           const year = parseInt(btn.dataset.year, 10);
           addRecent(course, year);
-          renderDetail(course, year);
           showPanel('detail');
+          renderDetail(course, year);
           activateSidebarBtn('search');
           history.pushState({}, '', '#detail/' + courseSlug(course) + '/' + year);
         }
@@ -238,6 +252,9 @@
         aria-label="${lbl}${y.events.length ? ', ' + y.events.length + ' sessions' : ''}">
         ${esc(lbl)}</button>`;
     }).join('');
+
+    // Name the course and year in the page title (WCAG 2.2 2.4.2, TECH-672).
+    document.title = `${courseFullName(course)}, ${yl} — ${BASE_TITLE}`;
 
     const texts = getWelcomeTexts(course.course_type, year);
     let ttHtml = '';
@@ -391,8 +408,8 @@
           || all.find(c => c.name === item.dataset.courseId);
         if (course) {
           const year = parseInt(item.dataset.year, 10);
-          renderDetail(course, year);
           showPanel('detail');
+          renderDetail(course, year);
           activateSidebarBtn('search');
           history.pushState({}, '', '#detail/' + courseSlug(course) + '/' + year);
         }

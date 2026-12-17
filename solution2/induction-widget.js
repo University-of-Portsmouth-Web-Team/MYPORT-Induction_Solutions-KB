@@ -111,7 +111,10 @@
       -webkit-appearance: none; appearance: none;
     }
     .uop-ind__search-input::-webkit-search-cancel-button { -webkit-appearance: none; }
-    .uop-ind__search-input:focus { outline: none; border-color: var(--ui-focus); box-shadow: 0 0 0 3px rgba(0,94,184,0.18); }
+    /* Keeps the widget's standard 3px focus outline like every other control,
+       instead of a ~2.3:1 border change and glow (WCAG 2.2 2.4.7 / 2.4.13,
+       TECH-672). The border still turns blue. */
+    .uop-ind__search-input:focus { border-color: var(--ui-focus); }
     .uop-ind__search-input::placeholder { color: var(--ui-txtm); }
     .uop-ind__clear-btn {
       position: absolute; right: 8px; background: none; border: none;
@@ -293,6 +296,8 @@
     .uop-ind__info-block p, .uop-ind__info-block ul { color: var(--ui-txt2); }
     .uop-ind__info-block ul { padding-left: 18px; margin-top: 4px; }
     .uop-ind__info-block li + li { margin-top: 4px; }
+    /* At least 24px tall (WCAG 2.2 2.5.8 Target Size, TECH-672); was 19px. */
+    .uop-ind__info-block li a { display: inline-block; min-height: 24px; }
     .uop-ind__no-courses { text-align: center; padding: 40px 20px; color: var(--ui-txtm); }
     .uop-ind__loading { display: flex; flex-direction: column; align-items: center; padding: 48px; gap: 12px; color: var(--ui-txtm); }
     .uop-ind__spinner {
@@ -519,7 +524,6 @@
                 id="${this.widgetId}-search"
                 placeholder="e.g. Architecture, Nursing…"
                 autocomplete="off"
-                aria-describedby="${this.widgetId}-status"
                 value="${this.escHtml(this.currentSearch)}"
               >
               <button type="button" class="uop-ind__clear-btn" id="${this.widgetId}-clear" aria-label="Clear search" ${!this.currentSearch ? 'hidden' : ''}>
@@ -533,7 +537,11 @@
             <button type="button" class="uop-ind__filter-btn${this.currentFilter === 'all' ? ' active' : ''}" data-filter="all" aria-pressed="${this.currentFilter === 'all'}">All</button>
             <button type="button" class="uop-ind__filter-btn${this.currentFilter === 'UG' ? ' active' : ''}" data-filter="UG" aria-pressed="${this.currentFilter === 'UG'}">Undergraduate</button>
             <button type="button" class="uop-ind__filter-btn${this.currentFilter === 'PGT' ? ' active' : ''}" data-filter="PGT" aria-pressed="${this.currentFilter === 'PGT'}">Postgraduate</button>
-            <span class="uop-ind__count" id="${this.widgetId}-count" aria-live="polite" aria-atomic="true"></span>
+            <!-- Not live: the status region above announces the same count. Two
+                 live regions, with the status also in the search box's
+                 aria-describedby, made some screen readers read it two or
+                 three times (WCAG 2.2 4.1.3 Status Messages, TECH-672). -->
+            <span class="uop-ind__count" id="${this.widgetId}-count"></span>
           </div>
           <div class="uop-ind__alpha" id="${this.widgetId}-alpha" role="navigation" aria-label="Alphabetical index"></div>
           <ul class="uop-ind__list" id="${this.widgetId}-list" role="list" aria-label="Course list"></ul>
@@ -586,7 +594,9 @@
       this.$list.innerHTML = `<li class="uop-ind__loading" role="status"><div class="uop-ind__spinner" aria-hidden="true"></div><span>Loading courses…</span></li>`;
       const data = window.__COURSES_DATA__;
       if (!data) {
-        this.$list.innerHTML = `<li class="uop-ind__no-courses" role="alert">Unable to load course data. Please ensure data.js is included on the page.</li>`;
+        // The alert role sits on a span inside the <li>: on the <li> itself it
+        // broke the list's structure (axe aria-required-children, TECH-672).
+        this.$list.innerHTML = `<li class="uop-ind__no-courses"><span role="alert">Unable to load course data. Please ensure data.js is included on the page.</span></li>`;
         return;
       }
       this.allCourses = data.filter(c => Object.values(c.years).some(y => y.events.length > 0));
@@ -630,7 +640,10 @@
 
     renderList() {
       if (this.filteredCourses.length === 0) {
-        this.$list.innerHTML = `<li class="uop-ind__no-courses" role="alert">No courses match your search. Try a different keyword.</li>`;
+        // No alert role: the status region already announces "No courses
+        // found.", and role="alert" on an <li> broke the list's structure
+        // (axe aria-required-children, WCAG 1.3.1, TECH-672).
+        this.$list.innerHTML = `<li class="uop-ind__no-courses">No courses match your search. Try a different keyword.</li>`;
         return;
       }
       const grouped = {};

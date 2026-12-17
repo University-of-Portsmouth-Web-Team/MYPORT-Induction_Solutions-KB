@@ -74,7 +74,7 @@ const PROJECT = IS_CLOUDFLARE
 
 const DOC_ROOT = path.join(ROOT, PROJECT.docRoot);
 
-const results = { project: PROJECT.name, axe: [], links: [], contrast: [], css: [], scripts: [] };
+const results = { project: PROJECT.name, axe: [], links: [], contrast: [], css: [], scripts: [], behaviour: [] };
 let failures = 0;
 
 function fail(msg) { failures++; return msg; }
@@ -109,7 +109,8 @@ function interceptor() {
 }
 
 async function loadPage(target) {
-  const file = path.join(DOC_ROOT, target.page);
+  // target.page may carry a #fragment (a deep link); the file is the part before it.
+  const file = path.join(DOC_ROOT, target.page.split('#')[0]);
   const consoleErrors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => {
@@ -395,6 +396,136 @@ function auditResponsiveCss() {
   }
 }
 
+/* ── 6. TECH-672 regression checks ──────────────────────────────────────
+   The 16 December 2026 review found these by hand, because axe cannot see
+   them: a page title that never changed, the detail view widening the page
+   at 320px, focus left on the page after a deep link or a year switch, a
+   search box with its own weaker focus style, links under 24px, and the
+   result count read out twice. Each is asserted here so it cannot quietly
+   come back. jsdom has no layout, so the 320px reflow itself and Solution 3's
+   focus fix (which depends on a panel being visible) are checked in the CSS
+   and by a real browser, not here: see ACCESSIBILITY.md. */
+function behaviourCheck(scope, description, condition, detail) {
+  if (!condition) fail(`${scope}: ${description}${detail ? ' — ' + detail : ''}`);
+  results.behaviour.push({ scope, description, pass: !!condition, detail });
+}
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const describe = el => el ? el.tagName + (el.id ? '#' + el.id : '') +
+  (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '') : 'nothing';
+
+// Ids in a control's aria-describedby that point at a live region. A live
+// region there is read once as it changes and again as the description.
+function liveDescribedBy(doc, input) {
+  return (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).filter(id => {
+    const el = doc.getElementById(id);
+    return el && ((el.getAttribute('aria-live') || 'off') !== 'off' || el.getAttribute('role') === 'status');
+  });
+}
+
+async function auditTech672() {
+  const APPS = IS_CLOUDFLARE
+    ? [{ kind: 's1', label: 'App', page: 'index.html' }]
+    : [{ kind: 's1', label: 'Solution 1', page: 'solution1/index.html' },
+       { kind: 's2', label: 'Solution 2', page: 'solution2/demo-search-page.html' },
+       { kind: 's3', label: 'Solution 3', page: 'solution3/index.html' }];
+
+  for (const app of APPS) {
+    const scope = app.label;
+    const { dom, win } = await loadPage({ page: app.page });
+    const doc = win.document;
+    const base = doc.title;
+
+    if (app.kind === 's1') {
+      const search = doc.getElementById('course-search');
+      const live = liveDescribedBy(doc, search);
+      behaviourCheck(scope, 'search box is not described by a live region (4.1.3)', live.length === 0, live.join(', '));
+      const counts = ['search-status', 'results-count'].filter(id => {
+        const el = doc.getElementById(id);
+        return el && ((el.getAttribute('aria-live') || 'off') !== 'off' || el.getAttribute('role') === 'status');
+      });
+      behaviourCheck(scope, 'result count is announced by one live region, not two (4.1.3)', counts.length === 1, counts.join(', '));
+
+      // Open a course that has more than one year, so the year switch can be tested too.
+      const btn = [...doc.querySelectorAll('.year-link')]
+        .find(b => b.closest('.year-links').querySelectorAll('.year-link').length > 1) || doc.querySelector('.year-link');
+      btn.click(); await wait(100);
+      const heading = doc.getElementById('detail-course-name').textContent.trim();
+      behaviourCheck(scope, 'opening a course gives the page its own title (2.4.2)',
+        doc.title !== base && doc.title.includes(heading), doc.title);
+
+      const tabs = doc.querySelectorAll('.year-tab');
+      if (tabs.length > 1) {
+        const target = [...tabs].find(t => !t.hasAttribute('aria-current'));
+        const label = target.textContent.trim();
+        target.focus(); target.click(); await wait(50);
+        const a = doc.activeElement;
+        behaviourCheck(scope, 'switching year keeps focus on the year buttons (2.4.3)',
+          a && a.classList.contains('year-tab') && a.getAttribute('aria-current') === 'true', describe(a));
+        behaviourCheck(scope, 'switching year updates the page title (2.4.2)', doc.title.includes(label), doc.title);
+      }
+      const hash = win.location.hash;
+
+      doc.getElementById('back-btn').click(); await wait(50);
+      behaviourCheck(scope, 'returning to the listing restores the page title (2.4.2)', doc.title === base, doc.title);
+      dom.window.close();
+
+      // Arriving from a shared link.
+      const deep = await loadPage({ page: app.page + hash });
+      const da = deep.win.document.activeElement;
+      behaviourCheck(scope, 'arriving from a shared link puts focus on the course heading (2.4.3)',
+        da && da.id === 'detail-course-name', describe(da));
+      deep.dom.window.close();
+    }
+
+    if (app.kind === 's2') {
+      const search = doc.querySelector('.uop-ind__search-input');
+      const live = liveDescribedBy(doc, search);
+      behaviourCheck(scope, 'search box is not described by a live region (4.1.3)', live.length === 0, live.join(', '));
+      const count = doc.querySelector('.uop-ind__count');
+      behaviourCheck(scope, 'result count is announced by one live region, not two (4.1.3)',
+        count && (count.getAttribute('aria-live') || 'off') === 'off', count && count.getAttribute('aria-live'));
+      dom.window.close();
+    }
+
+    if (app.kind === 's3') {
+      const search = doc.getElementById('main-search');
+      const live = liveDescribedBy(doc, search);
+      behaviourCheck(scope, 'search box is not described by a live region (4.1.3)', live.length === 0, live.join(', '));
+      doc.querySelector('.yr-btn').click(); await wait(100);
+      const heading = doc.querySelector('#detail-content h1').textContent.trim();
+      behaviourCheck(scope, 'opening a course gives the page its own title (2.4.2)',
+        doc.title !== base && doc.title.includes(heading), doc.title);
+      doc.getElementById('btn-back-detail').click(); await wait(50);
+      behaviourCheck(scope, 'returning to the listing restores the page title (2.4.2)', doc.title === base, doc.title);
+      dom.window.close();
+    }
+  }
+
+  // CSS side of the same fixes.
+  const s1 = PROJECT.css.find(f => /solution1|site/.test(f));
+  if (s1) {
+    const mw = declarationAt(s1, 320, '.detail-main', 'min-width');
+    cssCheck(s1, 'detail column may shrink below the timetable\'s width (1.4.10 Reflow at 320px)',
+      mw && mw.value === '0', mw ? `min-width: ${mw.value}` : 'no declaration');
+    const ol = declarationAt(s1, 1200, '#course-search:focus', 'outline');
+    cssCheck(s1, 'search box keeps the standard focus outline (2.4.7)',
+      !ol || !/^(none|0)\b/.test(ol.value), ol ? `outline: ${ol.value}` : 'inherits the standard outline');
+    for (const sel of ['.sidebar-links li a', '.further-info-block li a']) {
+      const mh = declarationAt(s1, 1200, sel, 'min-height');
+      cssCheck(s1, `${sel} is at least 24px tall (2.5.8)`, mh && parseFloat(mh.value) >= 24, mh ? mh.value : 'no declaration');
+    }
+  }
+  const s3 = PROJECT.css.find(f => /solution3/.test(f));
+  if (s3) {
+    const ol = declarationAt(s3, 1200, '#main-search:focus', 'outline');
+    cssCheck(s3, 'search box keeps the standard focus outline (2.4.7)',
+      !ol || !/^(none|0)\b/.test(ol.value), ol ? `outline: ${ol.value}` : 'inherits the standard outline');
+    const mh = declarationAt(s3, 1200, '.info-section li a', 'min-height');
+    cssCheck(s3, '.info-section li a is at least 24px tall (2.5.8)', mh && parseFloat(mh.value) >= 24, mh ? mh.value : 'no declaration');
+  }
+}
+
 /* ── Report ──────────────────────────────────────────────────────────── */
 function report() {
   const line = s => process.stdout.write(s + '\n');
@@ -447,6 +578,12 @@ function report() {
     if (c.detail) line(`         ${c.detail}`);
   }
 
+  line('\n6. TECH-672 regression checks (titles, focus, live regions)');
+  for (const b of results.behaviour) {
+    line(`   ${tick(b.pass)}  ${b.scope}: ${b.description}`);
+    if (b.detail) line(`         ${b.detail}`);
+  }
+
   line('');
   line('-'.repeat(72));
   line(failures === 0
@@ -467,6 +604,7 @@ function report() {
   }
   auditContrast();
   auditResponsiveCss();
+  await auditTech672();
 
   if (JSON_OUT) {
     process.stdout.write(JSON.stringify({ ...results, failures }, null, 2) + '\n');

@@ -1,7 +1,7 @@
 # Accessibility — GitHub Pages proof of concept
 
 **Standard:** WCAG 2.2 Level AA
-**Audited:** 2026-09-10 (v2.3)
+**Audited:** 2026-09-10 (v2.3); re-audited 2026-12-17 (v2.5, TECH-672)
 **Target:** https://university-of-portsmouth-web-team.github.io/MYPORT-Induction_Solutions-KB/
 **Result:** no failures found across 8 page states.
 
@@ -200,6 +200,39 @@ cascade order and looked correct to inspection.
 
 ---
 
+## Issues fixed in v2.5 — 16 December 2026 review (TECH-672)
+
+An independent review on 16 December 2026 ran axe-core 4.10.2 in a real
+browser at 1280px and 320px and found **no automated failures** — then found
+two failures and four lesser issues by hand that automation cannot see. All are
+fixed; a seventh (year switch) was found while verifying the fixes.
+
+| # | Issue | Criterion | Fix |
+|---|-------|-----------|-----|
+| 10 | **The detail view scrolled sideways at 320px.** The table's `min-width: 30rem` widened its grid column, which defaults to `min-width: auto`, so the page was 496px wide and every heading and paragraph ran off screen | 1.4.10 Reflow (AA) — **failure** | `.detail-main { min-width: 0 }`. Page is 320px wide; the table scrolls inside `.timetable-scroll` (288px visible of 480px) |
+| 11 | **The page title never changed** — the same on every course and year | 2.4.2 Page Titled (A) — **failure** | Title names the course and year, e.g. “MSc Sport Management, Year 1 — Course Induction Timetables \| University of Portsmouth”; restored on the listing |
+| 12 | Arriving from a shared link (or back/forward) left focus on the page, unlike opening a course from the listing | 2.4.3 Focus Order (A) | Focus moves to the course heading |
+| 13 | **Switching year dropped focus to the top of the page** — the re-render destroyed the focused button. Not in the review; found while verifying | 2.4.3 Focus Order (A) | Focus moves to the replacement year button |
+| 14 | The search box replaced the standard 3px outline with a ~2.3:1 border change and glow — visible, but the only control that differed | 2.4.7 Focus Visible (AA), 2.4.13 (AAA) | Standard outline restored; border still turns blue |
+| 15 | “Need help?” and “Further information” links 22–22.4px tall, passing only on the spacing exception | 2.5.8 Target Size (Minimum) (AA) | `min-height: 24px` |
+| 16 | The result count was in two live regions and in the search box's `aria-describedby`, and the empty state also had `role="alert"`, so it could be read two or three times | 4.1.3 Status Messages (AA) | One live region (`search-status`), not referenced by the search box |
+| 17 | **Solution 3:** opening a course from the listing, from *Recently viewed* or from a shared link never moved focus at all — the heading was focused while its panel was still hidden, which does nothing | 2.4.3 Focus Order (A) | Panel shown before the heading is focused. Solution 3 also gets per-panel titles (2.4.2) |
+| 18 | **Solution 2:** an empty search put `role="alert"` on an `<li>` inside a list — axe `aria-required-children`, critical. This made the audit fail on the demo course page | 1.3.1 (A) | Role removed (the status region already announces it); the load-failure message keeps its alert on an inner `<span>` |
+
+Solution 2 does not change the page title: the widget sits inside a host page,
+which owns the title and has no per-course address. Solution 2's demo pages
+also show axe colour-contrast failures, all in the mock MyPort header and
+footer rather than the widget; those are left as they are, since they stand in
+for MyPort's own styles.
+
+**How these were verified.** The jsdom audit above cannot see layout, so the
+fixes were also measured in headless Chrome at 320px and 1280px, before and
+after: page width, link heights, focus after each route into the timetable,
+the document title, the search box's computed outline, and axe-core 4.10.2 on
+both views. Every issue reproduced on the old code and is gone on the new.
+
+---
+
 ## Issues found and fixed in v2.3
 
 Everything below was found by the audit above and is fixed. Each was a
@@ -268,10 +301,13 @@ These cannot be automated and are **not** covered by the result above:
       Particularly the year-switcher change and the scrollable timetable region.
 - [ ] **Keyboard-only pass** — reach and operate every control, including
       scrolling the timetable region, with no mouse.
-- [ ] **Reflow at 320px** (SC 1.4.10) and **200% zoom** (SC 1.4.4) in a real
-      browser. Worth eyeballing at 360, 414 and 768px too.
-- [ ] **Target size** (SC 2.5.8, AA in WCAG 2.2) — the A–Z index links and the
-      filter buttons are the ones to measure.
+- [x] **Reflow at 320px** (SC 1.4.10) — measured in headless Chrome for
+      TECH-672: page 320px wide in both views. Still worth checking **200% zoom**
+      (SC 1.4.4) and a real phone at 360, 414 and 768px.
+- [x] **Target size** (SC 2.5.8, AA in WCAG 2.2) — measured for TECH-672; the
+      sidebar and “Further information” links are now 24px or taller.
+- [ ] **Screen reader check of the TECH-672 changes** — that the count is read
+      once, and that the new page title and focus moves read well in practice.
 - [ ] **Contrast of rendered text over the navy header and purple date bands**,
       sampled rather than calculated, to confirm no opacity is applied anywhere
       the tokens do not describe.
@@ -281,6 +317,17 @@ These cannot be automated and are **not** covered by the result above:
 ---
 
 ## Regression cover
+
+**TECH-672.** Section 6 of `scripts/a11y-audit.js` (with four CSS checks under section 5)
+asserts the fixes above: the title changes with the course and year and is
+restored on the listing; focus lands on the heading after a deep link and on
+the year button after a year switch; the search box is not described by a live
+region and the count has one live region; the detail column can shrink, the
+search box keeps its outline, and the support links are at least 24px tall.
+Run against the code before the fix, 16 of these checks fail; all pass now.
+jsdom cannot see layout, so these check the cascade and the DOM, and the 320px
+measurement itself was done in a browser.
+
 
 `scripts/smoke-test.js` also covers TECH-614 across all three solutions:
 
